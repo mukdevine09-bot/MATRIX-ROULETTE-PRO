@@ -7,12 +7,16 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout source
+      - name: Checkout MUKHERJEE MATRIX
         uses: actions/checkout@v4
 
       - name: Setup Node.js
@@ -20,12 +24,19 @@ jobs:
         with:
           node-version: 20
 
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
       - name: Verify project files
         run: |
           test -f package.json
           test -f capacitor.config.json
           test -f www/index.html
-          echo "Project files found."
+          test -f www/assets/mm-logo.svg
+          echo "All MUKHERJEE MATRIX files found."
 
       - name: Install dependencies
         run: npm install
@@ -36,13 +47,13 @@ jobs:
       - name: Sync Android project
         run: npx cap sync android
 
-      - name: Build debug APK
+      - name: Build APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: MUKHERJEE-MATRIX-ANDROID-APK
