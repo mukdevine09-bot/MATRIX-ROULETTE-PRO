@@ -35,72 +35,81 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ ! -f package.json ]; then
-            ZIP_FILE=$(find . -maxdepth 3 -type f \
-              -name 'MUKHERJEE-MATRIX-FIXED-DASHBOARD-v7-PACKAGE-FIX.zip' \
-              -print -quit)
+          if [ -f package.json ]; then
+            ROOT="$GITHUB_WORKSPACE"
+          else
+            ZIP_FILE=$(find "$GITHUB_WORKSPACE" -maxdepth 3 -type f -name '*.zip' -print -quit)
 
             if [ -z "$ZIP_FILE" ]; then
-              ZIP_FILE=$(find . -maxdepth 3 -type f \
-                -name '*.zip' -print -quit)
-            fi
-
-            if [ -z "$ZIP_FILE" ]; then
-              echo "Project ZIP not found."
+              echo "ERROR: No project ZIP or package.json found."
               exit 1
             fi
 
             mkdir -p /tmp/mm-project
             unzip -q "$ZIP_FILE" -d /tmp/mm-project
 
-            PACKAGE_FILE=$(find /tmp/mm-project \
-              -type f -name package.json -print -quit)
+            PACKAGE_FILE=$(find /tmp/mm-project -type f -name package.json -print -quit)
 
             if [ -z "$PACKAGE_FILE" ]; then
-              echo "package.json not found inside ZIP."
+              echo "ERROR: package.json not found inside ZIP."
               exit 1
             fi
 
             ROOT=$(dirname "$PACKAGE_FILE")
-          else
-            ROOT="$GITHUB_WORKSPACE"
           fi
 
-          test -f "$ROOT/package.json"
+          if [ ! -f "$ROOT/package.json" ]; then
+            echo "ERROR: Invalid project root."
+            exit 1
+          fi
+
           echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
           echo "Project root: $ROOT"
 
-      - name: Verify project files and JSON
+      - name: Verify project files
+        shell: bash
         run: |
-          set -e
+          set -euo pipefail
           cd "$PROJECT_DIR"
 
-          node -e "JSON.parse(require('fs').readFileSync('package.json','utf8')); console.log('Valid JSON')"
+          node -e "JSON.parse(require('fs').readFileSync('package.json','utf8')); console.log('package.json valid')"
 
           test -f capacitor.config.json
           test -f www/index.html
           test -f www/assets/mm-logo.svg
+          test -f www/native-export.js
           test -f assets/icon.png
           test -f assets/splash.png
 
-          echo "All project files verified."
+          echo "All MUKHERJEE MATRIX files verified."
 
       - name: Install dependencies
         run: |
           cd "$PROJECT_DIR"
           npm install
 
-      - name: Add Android platform
+      - name: Build native CSV and PDF export bridge
         run: |
           cd "$PROJECT_DIR"
-          npx cap add android
+          npm run build
+
+      - name: Add Android platform if missing
+        shell: bash
+        run: |
+          cd "$PROJECT_DIR"
+
+          if [ ! -d android ]; then
+            npx cap add android
+          else
+            echo "Android platform already exists."
+          fi
 
       - name: Generate Android launcher icons
         run: |
           cd "$PROJECT_DIR"
           npx capacitor-assets generate --android
 
-      - name: Sync Android project
+      - name: Sync Capacitor Android
         run: |
           cd "$PROJECT_DIR"
           npx cap sync android
@@ -111,7 +120,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
           name: MUKHERJEE-MATRIX-ANDROID-APK
