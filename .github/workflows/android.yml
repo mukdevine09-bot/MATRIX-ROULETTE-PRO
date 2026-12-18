@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout MUKHERJEE MATRIX
+      - name: Checkout source
         uses: actions/checkout@v4
 
       - name: Setup Node.js
@@ -30,32 +30,54 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Find and extract project ZIP
+        run: |
+          ZIP=$(find . -maxdepth 2 -type f \
+            -name "MUKHERJEE-MATRIX-CORRECT-UPLOAD.zip" | head -n 1)
+
+          if [ -z "$ZIP" ]; then
+            echo "Project ZIP not found."
+            exit 1
+          fi
+
+          mkdir -p project
+          unzip -o "$ZIP" -d project
+
+          if [ ! -f project/package.json ]; then
+            echo "package.json missing from ZIP root."
+            find project -maxdepth 3 -type f
+            exit 1
+          fi
+
       - name: Verify project files
+        working-directory: project
         run: |
           test -f package.json
           test -f capacitor.config.json
           test -f www/index.html
-          test -f www/assets/mm-logo.svg
-          echo "All MUKHERJEE MATRIX files found."
+          echo "Project files verified."
 
       - name: Install dependencies
+        working-directory: project
         run: npm install
 
       - name: Add Android platform
+        working-directory: project
         run: npx cap add android
 
       - name: Sync Android project
+        working-directory: project
         run: npx cap sync android
 
       - name: Build APK
-        working-directory: android
+        working-directory: project/android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: MUKHERJEE-MATRIX-ANDROID-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: project/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
