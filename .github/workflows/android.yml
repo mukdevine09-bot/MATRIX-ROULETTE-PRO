@@ -28,51 +28,129 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
+
+      - name: Locate project root
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          is_project_root() {
+            local dir="$1"
+            [ -f "$dir/package.json" ] &&
+            [ -f "$dir/capacitor.config.json" ] &&
+            [ -f "$dir/www/index.html" ] &&
+            [ -f "$dir/www/native-export.js" ]
+          }
+
+          ROOT=""
+
+          if is_project_root "$GITHUB_WORKSPACE"; then
+            ROOT="$GITHUB_WORKSPACE"
+          else
+            while IFS= read -r package_file; do
+              candidate="$(dirname "$package_file")"
+              if is_project_root "$candidate"; then
+                ROOT="$candidate"
+                break
+              fi
+            done < <(find "$GITHUB_WORKSPACE" -type f -name package.json \
+              -not -path '*/node_modules/*' \
+              -not -path '*/android/*' -print)
+          fi
+
+          if [ -z "$ROOT" ]; then
+            ZIP_FILE="$(find "$GITHUB_WORKSPACE" -maxdepth 4 -type f -name '*.zip' -print -quit)"
+            if [ -n "$ZIP_FILE" ]; then
+              mkdir -p "$RUNNER_TEMP/mm-project"
+              unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/mm-project"
+
+              while IFS= read -r package_file; do
+                candidate="$(dirname "$package_file")"
+                if is_project_root "$candidate"; then
+                  ROOT="$candidate"
+                  break
+                fi
+              done < <(find "$RUNNER_TEMP/mm-project" -type f -name package.json \
+                -not -path '*/node_modules/*' -print)
+            fi
+          fi
+
+          if [ -z "$ROOT" ]; then
+            echo "ERROR: MUKHERJEE MATRIX project root not found."
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
+          echo "Project root: $ROOT"
+          ls -la "$ROOT"
 
       - name: Verify project files
+        shell: bash
         run: |
-          set -e
-          test -f package.json
-          test -f capacitor.config.json
-          test -f www/index.html
-          test -f www/native-export.js
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+
           node -e "JSON.parse(require('fs').readFileSync('package.json','utf8'))"
-          echo "Project files verified."
+          node -e "JSON.parse(require('fs').readFileSync('capacitor.config.json','utf8'))"
+
+          test -s www/index.html
+          test -s www/native-export.js
+          test -s www/assets/mm-logo.svg
+          test -s assets/icon.png
+          test -s assets/splash.png
+
+          node -e "const p=require('./package.json'); if(!p.scripts?.build) throw new Error('Missing build script'); if(!p.dependencies?.['@capacitor/core'] || !p.dependencies?.['@capacitor/android']) throw new Error('Missing Capacitor dependencies')"
+
+          echo "All project files verified."
 
       - name: Install dependencies
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npm install --no-audit --no-fund
 
       - name: Build native export bridge
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npm run build
 
       - name: Verify export bundle
+        working-directory: ${{ env.PROJECT_DIR }}
         run: test -s www/native-export.bundle.js
 
       - name: Add Android platform
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npx cap add android
 
       - name: Generate Android assets
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npx capacitor-assets generate --android
 
       - name: Sync Capacitor
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npx cap sync android
 
-      - name: Build APK
-        working-directory: android
+      - name: Verify Android project
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          test -f android/gradlew
+          test -f android/app/build.gradle
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}/android
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
 
       - name: Verify APK
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          test -s android/app/build/outputs/apk/debug/app-debug.apk
-          echo "APK generated successfully."
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          ls -lh "$APK"
 
-      - name: Upload APK
+      - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
           name: MUKHERJEE-MATRIX-ANDROID-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
